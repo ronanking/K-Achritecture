@@ -463,6 +463,44 @@ summary { cursor: pointer; font-weight: 600; }
    * document grows by a third on the way (it travels as base64 text inside
    * the request). 70 MB leaves room for that and the rest of the request. */
   var MAX_MB = 70;
+  /* The Read prompt takes a PDF of 50 pages at most. A longer one is cut
+   * down here, in the browser, to the pages the person picks (pdf-lib, loaded
+   * only when a PDF is chosen) – condition assessments are long because of
+   * their photo appendices, which the reading skips anyway. */
+  var MAX_PAGES = 50;
+  var pdfLibLoading = null;
+  function loadPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (!pdfLibLoading) pdfLibLoading = new Promise(function (ok, no) {
+      var sc = document.createElement("script");
+      sc.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+      sc.onload = function () { window.PDFLib ? ok(window.PDFLib) : no(new Error("PDF tool did not load")); };
+      sc.onerror = function () { pdfLibLoading = null; no(new Error("PDF tool could not be loaded – check the internet connection.")); };
+      document.head.appendChild(sc);
+    });
+    return pdfLibLoading;
+  }
+  // "1-40, 120-125" → [0..39, 119..124]; a message instead if it is no good.
+  function parsePages(text, count) {
+    var out = [], seen = {};
+    var parts = String(text || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!parts.length) return "Say which pages to send, e.g. 1-50.";
+    for (var i = 0; i < parts.length; i++) {
+      var m = /^(\d+)\s*(?:[-–]\s*(\d+))?$/.exec(parts[i]);
+      if (!m) return "\u201c" + parts[i] + "\u201d isn't a page or a range like 1-50.";
+      var a = Number(m[1]), b = m[2] ? Number(m[2]) : a;
+      if (a < 1 || b < a || b > count) return "Pages must be between 1 and " + count + ", lowest first (\u201c" + parts[i] + "\u201d).";
+      for (var n = a; n <= b; n++) if (!seen[n]) { seen[n] = true; out.push(n - 1); }
+    }
+    if (out.length > MAX_PAGES) return "That's " + out.length + " pages – the reader takes " + MAX_PAGES + " at most.";
+    return out;
+  }
+  function bytesToB64(bytes) {
+    var bin = "", step = 0x8000;
+    for (var i = 0; i < bytes.length; i += step) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    return btoa(bin);
+  }
+
   /* The kind of asset the document is about, told to the run so it reads the
    * document the right way (a valve report is not a pump station report).
    * It goes in at the front of the extra context, which the Read prompt
@@ -498,6 +536,34 @@ summary { cursor: pointer; font-weight: 600; }
     var file = el("input", { type: "file", accept: ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     var box = el("div", { class: "msgs" });
     var go = el("button", { class: "primary", type: "button", text: "Create job" });
+    var pdfInfo = { count: 0, doc: null, file: null };
+    var pageInfo = el("p", { class: "small muted hidden", style: "margin:6px 0 0" });
+    var pageRange = el("input", { type: "text", value: "1-" + MAX_PAGES, "aria-label": "Pages to send", style: "max-width:260px" });
+    var pagePick = el("div", { class: "how hidden" }, [
+      el("strong", { text: "This PDF is too long to read in one go" }),
+      el("p", { class: "small", style: "margin:4px 0 8px", text: "The reader takes " + MAX_PAGES + " pages at most. Choose the pages that matter – the report itself, not the photo appendices. Only these pages are sent." }),
+      el("label", { text: "Pages to send", style: "margin-top:0" }), pageRange,
+      el("p", { class: "small muted", style: "margin:4px 0 0", text: "For example 1-50, or 1-35, 140-146" })
+    ]);
+    file.addEventListener("change", function () {
+      var f = file.files && file.files[0];
+      pdfInfo = { count: 0, doc: null, file: f };
+      pagePick.classList.add("hidden"); pageInfo.classList.add("hidden");
+      if (!f || !/\.pdf$/i.test(f.name)) return;
+      pageInfo.textContent = "Counting pages…"; pageInfo.classList.remove("hidden");
+      Promise.all([loadPdfLib(), f.arrayBuffer()]).then(function (r) {
+        return r[0].PDFDocument.load(r[1], { ignoreEncryption: true, updateMetadata: false });
+      }).then(function (doc) {
+        if (pdfInfo.file !== f) return;
+        var n = doc.getPageCount(); // throws on a damaged PDF – caught below
+        pdfInfo.doc = doc; pdfInfo.count = n;
+        pageInfo.textContent = n + " pages" + (n > MAX_PAGES ? "" : " – fine.");
+        if (n > MAX_PAGES) { pageRange.value = "1-" + MAX_PAGES; pagePick.classList.remove("hidden"); }
+      }).catch(function () {
+        if (pdfInfo.file !== f) return;
+        pageInfo.textContent = "Couldn't count the pages here. If the PDF has more than " + MAX_PAGES + " pages the run will stop at Read Document – shorten it first.";
+      });
+    });
     go.onclick = function () {
       box.innerHTML = "";
       var f = file.files && file.files[0];
@@ -508,23 +574,44 @@ summary { cursor: pointer; font-weight: 600; }
       if (!f) problems.push("Choose the document (PDF or Word).");
       else if (!/\.(pdf|docx)$/i.test(f.name)) problems.push("The document must be a PDF or a Word (.docx) file.");
       else if (f.size > MAX_MB * 1024 * 1024) problems.push("The document is " + Math.round(f.size / 1048576) + " MB – the most the flow can take is " + MAX_MB + " MB. Make it smaller first: in Adobe Acrobat use File → Reduce File Size (or Save as Other → Reduced Size PDF), or for a Word document, compress its pictures (Picture Format → Compress Pictures).");
+      var pages = null;
+      if (f && pdfInfo.file === f && pdfInfo.count > MAX_PAGES) {
+        pages = parsePages(pageRange.value, pdfInfo.count);
+        if (typeof pages === "string") problems.push(pages);
+      }
       if (problems.length) { problems.forEach(function (t) { box.appendChild(el("div", { class: "msg bad", text: t })); }); return; }
-      go.disabled = true; go.textContent = "Uploading…";
-      var reader = new FileReader();
+      go.disabled = true; go.textContent = pages ? "Cutting the PDF…" : "Uploading…";
+      var safe = f.name.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim();
       var typeName = assetType[0] === "OTHER" ? otherType.value.trim() : assetType[1] + " (" + assetType[0] + ")";
-      reader.onload = function () {
-        var b64 = String(reader.result).split(",")[1] || "";
-        var safe = f.name.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim();
+      function upload(b64, name) {
+        go.textContent = "Uploading…";
         api("create", {
           fields: { Title: title.value.trim(), AssetName: asset.value.trim(), DocType: kind.value, CreatedByName: settings().who || "",
             AssetType: typeName, ExtraContext: ("Asset type: " + typeName + ". " + extra.value.trim()).trim() },
-          file: { name: safe, content: b64 }
+          file: { name: name, content: b64 }
         }).then(function (res) {
           toast("Job created – the run has started");
           if (res && (res.id || res.ID)) markStart(res.id || res.ID);
           openJob(res && (res.id || res.ID));
         }, function (e) { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: e.message })); });
-      };
+      }
+      if (pages) {
+        var PDFLib = window.PDFLib, label = pageRange.value.replace(/\s+/g, "").replace(/–/g, "-");
+        PDFLib.PDFDocument.create().then(function (out) {
+          return out.copyPages(pdfInfo.doc, pages).then(function (copied) {
+            copied.forEach(function (pg) { out.addPage(pg); });
+            return out.save();
+          });
+        }).then(function (bytes) {
+          upload(bytesToB64(bytes), safe.replace(/\.pdf$/i, "") + " (pages " + label + ").pdf");
+        }, function () {
+          go.disabled = false; go.textContent = "Create job";
+          box.appendChild(el("div", { class: "msg bad", text: "Couldn't cut this PDF (it may be protected). Save the pages you need as a new PDF – in Adobe Acrobat, Organize Pages → Extract – and choose that instead." }));
+        });
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function () { upload(String(reader.result).split(",")[1] || "", safe); };
       reader.onerror = function () { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: "Could not read the file." })); };
       reader.readAsDataURL(f);
     };
@@ -539,7 +626,7 @@ summary { cursor: pointer; font-weight: 600; }
       el("p", { class: "small muted", style: "margin:0 0 6px", text: "Tells the run what it is reading about, so it picks the right works and costs." }),
       typeBtns, otherType,
       el("label", { text: "Document type" }), kind,
-      el("label", { text: "Document" }), file,
+      el("label", { text: "Document" }), file, pageInfo, pagePick,
       el("label", { text: "Extra context (optional)" }), extra,
       box,
       el("div", { class: "row", style: "margin-top:12px" }, [el("button", { type: "button", text: "Cancel", onclick: showHome }), go])
@@ -812,7 +899,8 @@ summary { cursor: pointer; font-weight: 600; }
       say: ["Job name and Asset are for finding it later – the asset number in the name helps, for example SPS-MOR118 renewal.",
         "Pick the kind of asset – pump station, main, valve, hydrant and so on. It tells the run what it's reading about, so it looks for the right works and cost items. If it isn't listed, choose Other and type it in.",
         "Document type: Condition assessment for a CA report, General works for any other document describing works that need doing.",
-        "The document can be a PDF or a Word file, up to 70 MB. A scanned PDF works as long as it's readable."],
+        "The document can be a PDF or a Word file, up to 70 MB. A scanned PDF works as long as it's readable.",
+        "The reader takes 50 pages at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent."],
       tip: "Extra context is read by the run too. Use it to steer it – for example \u201conly the inlet works are in scope\u201d or \u201cthe switchboard was replaced in 2023\u201d." },
     { title: "Watch it run",
       beat: "The run takes a few minutes. The page shows each stage and checks by itself.",
