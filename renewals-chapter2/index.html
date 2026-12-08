@@ -361,7 +361,9 @@ summary { cursor: pointer; font-weight: 600; }
     var line = el("p", { class: "timer" });
     var warn = el("div", { class: "msg warn hidden" });
     function draw() {
-      var from = startOf(j), stage = Date.parse(j.modified) || 0, now = Date.now(), usual = usualMs();
+      // The latest copy of the job, so a new stage restarts "on this stage".
+      var cur = state.job && state.job.id === j.id ? state.job : j;
+      var from = startOf(cur), stage = Date.parse(cur.modified) || 0, now = Date.now(), usual = usualMs();
       var bits = [];
       if (from) bits.push("Running for " + span(now - from));
       if (stage) bits.push("on this stage for " + span(now - stage));
@@ -576,7 +578,8 @@ summary { cursor: pointer; font-weight: 600; }
   }
   function busy(status) { return ["New", "Reading", "Costing", "Pricing", "Writing"].indexOf(status) >= 0; }
   function schedulePoll() {
-    stopPoll();
+    // Only the check for news – the clock's one-second tick keeps going.
+    clearTimeout(state.poll); state.poll = null;
     if (state.view === "job" && state.job && busy(state.job.status)) {
       state.poll = setTimeout(function () { refreshJob(true); }, Number(store("pollms")) || 8000);
     }
