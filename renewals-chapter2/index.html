@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renewals – Chapter 2</title>
+<meta name="description" content="Turns a condition assessment or works document into a renewal justification: project need, do-nothing risks and cost estimate.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b5cad">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b5cad'/%3E%3Cpath d='M10 8h9l5 5v11a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z' fill='%23fff'/%3E%3Cpath d='M12 17h8M12 21h6' stroke='%230b5cad' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f4f6f9; --card: #ffffff; --ink: #18202b; --muted: #5a6472; --faint: #8a93a0;
+  --line: #d8dee6; --soft: #eef1f5; --accent: #0b5cad; --accent-ink: #ffffff; --accent-wash: #e6f0fa;
+  --ok: #1d7a3a; --ok-wash: #e4f4e8; --warn: #9a5b00; --warn-wash: #fff3dc; --bad: #b3261e; --bad-wash: #fde8e6;
+  --busy: #5b45b0; --busy-wash: #efebfb; --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151b; --card: #1a2029; --ink: #e8ecf1; --muted: #a9b2be; --faint: #7d8794;
+    --line: #2e3744; --soft: #222a35; --accent: #5aa2ec; --accent-ink: #08121e; --accent-wash: #1b2c40;
+    --ok: #6fcf8a; --ok-wash: #183224; --warn: #f0b85a; --warn-wash: #3a2c12; --bad: #ff8a80; --bad-wash: #3c1c1a;
+    --busy: #b5a4f5; --busy-wash: #2a2445;
+  }
+}
+* { box-sizing: border-box; }
+:root { --shadow: 0 1px 2px rgb(16 24 40 / 5%), 0 6px 18px rgb(16 24 40 / 5%); }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+header.top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; box-shadow: 0 1px 0 rgb(16 24 40 / 3%); }
+header.top::before { content: ""; display: block; height: 3px; background: linear-gradient(90deg, var(--accent), var(--busy)); }
+.topin { max-width: 1100px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+.brand { font-weight: 700; font-size: 17px; flex: 1; cursor: pointer; display: flex; align-items: center; gap: 11px; min-width: 0; letter-spacing: -.01em; }
+.brand .mark { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.brand .mark svg { width: 20px; height: 20px; }
+.brand .words { min-width: 0; }
+.brand small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
+h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -.015em; }
+h2 { font-size: 17px; margin: 0; }
+h3 { font-size: 15px; margin: 16px 0 6px; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin: 0 0 14px; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0 14px; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { text-align: left; display: block; min-height: 0; padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); cursor: pointer; font-weight: 500; }
+.tile:hover { border-color: var(--accent); }
+.tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-wash), var(--shadow); }
+.tile .n { display: block; font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tile .l { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.tile .l::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--faint)); }
+button, .btn {
+  font: inherit; font-weight: 600; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px;
+}
+button:hover:not(:disabled) { border-color: var(--faint); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, tr.click:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0; min-height: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.spread { justify-content: space-between; }
+label { display: block; font-weight: 600; margin: 10px 0 4px; font-size: 14px; }
+input[type=text], input[type=url], input[type=password], input[type=number], select, textarea {
+  width: 100%; font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink);
+}
+textarea { min-height: 120px; resize: vertical; }
+textarea.code { font: 12.5px/1.45 ui-monospace, Consolas, monospace; min-height: 160px; }
+.chip { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.chip.ok { background: var(--ok-wash); color: var(--ok); }
+.chip.warn { background: var(--warn-wash); color: var(--warn); }
+.chip.bad { background: var(--bad-wash); color: var(--bad); }
+.chip.busy { background: var(--busy-wash); color: var(--busy); }
+.chip.info { background: var(--accent-wash); color: var(--accent); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+tr.click { cursor: pointer; }
+tr.click:hover td { background: var(--soft); }
+.scroll { overflow-x: auto; }
+.step { border-left: 4px solid var(--line); }
+.step.ok { border-left-color: var(--ok); }
+.step.busy { border-left-color: var(--busy); }
+.step.bad { border-left-color: var(--bad); }
+.step.locked { opacity: .55; }
+.stephead { display: flex; align-items: center; gap: 10px; }
+.stepno { width: 28px; height: 28px; border-radius: 50%; background: var(--soft); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+.step.ok .stepno { background: var(--ok); color: #fff; }
+.how { background: var(--soft); border-radius: 9px; padding: 10px 12px; margin: 10px 0; font-size: 14px; }
+.how ol { margin: 4px 0; padding-left: 20px; }
+.msgs { margin: 10px 0; }
+.msg { padding: 8px 10px; border-radius: 8px; margin: 4px 0; font-size: 14px; }
+.msg.bad { background: var(--bad-wash); color: var(--bad); }
+.msg.warn { background: var(--warn-wash); color: var(--warn); }
+.msg.ok { background: var(--ok-wash); color: var(--ok); }
+.facts td:first-child { width: 34%; }
+.links { margin-top: 10px; }
+.links a { margin-right: 14px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 6px 12px; border-radius: 9px; background: var(--accent-wash); }
+.links a:hover { text-decoration: underline; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-weight: 600; z-index: 20; max-width: calc(100% - 32px); }
+.overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 40%); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 15; }
+.dialog { background: var(--card); border-radius: 14px; padding: 18px; width: min(560px, 100%); max-height: 90vh; overflow: auto; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+.money { font-variant-numeric: tabular-nums; }
+.big { font-size: 22px; font-weight: 700; }
+.linesedit input, .linesedit select { padding: 5px 6px; font-size: 13.5px; }
+.linesedit td { padding: 4px; }
+.hidden { display: none !important; }
+.stages { list-style: none; padding: 0; margin: 10px 0 0; }
+.stage { display: flex; align-items: center; gap: 10px; padding: 7px 0; color: var(--muted); }
+.stage .dot { width: 26px; height: 26px; border-radius: 50%; background: var(--soft); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex: none; }
+.stage.done { color: var(--ink); }
+.stage.done .dot { background: var(--ok); color: #fff; }
+.stage.now, .stage.wait { color: var(--ink); font-weight: 600; }
+.stage.now .dot { background: var(--busy); color: #fff; }
+.stage.wait .dot { background: var(--warn); color: #fff; }
+li.note { margin: 4px 0; }
+li.note.bad { color: var(--bad); font-weight: 600; }
+li.note.warn { color: var(--warn); }
+.pre { white-space: pre-wrap; }
+details { margin: 8px 0; }
+summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="top"><div class="topin">
+  <div class="brand" id="home" role="link" tabindex="0" aria-label="Renewals – Chapter 2, all jobs"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="words">Renewals – Chapter 2<small>Condition assessment → project need, risks and cost estimate, in one run</small></span></div>
+  <button id="settingsBtn" type="button">Settings</button>
+</div></header>
+<main id="main"></main>
+<script>
+(function () {
+  "use strict";
+
+  /* ------------------------------------------------------------------ setup */
+  var STATUS = {
+    "New": "info", "Reading": "busy", "Costing": "busy", "Pricing": "busy", "Writing": "busy",
+    "Awaiting review": "warn", "Approved": "ok", "Rejected": "bad", "Failed": "bad", "Not usable": "bad"
+  };
+  var main = document.getElementById("main");
+  var state = { jobs: [], job: null, poll: null, view: "home" };
+
+  function store(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem("renewals:" + key) || "";
+      localStorage.setItem("renewals:" + key, value);
+    } catch (e) { return ""; }
+  }
+  function settings() { return { url: store("url"), key: store("key"), who: store("who") }; }
+
+  function el(tag, props, kids) {
+    var n = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (v === true) n.setAttribute(k, "");
+      else if (v !== false && v != null) n.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  var toastTimer;
+  function toast(text) {
+    var old = document.querySelector(".toast"); if (old) old.remove();
+    var t = el("div", { class: "toast", role: "status", text: text });
+    document.body.appendChild(t);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.remove(); }, 3500);
+  }
+  function chip(status) { return el("span", { class: "chip " + (STATUS[status] || ""), text: status || "—" }); }
+  function money(n) {
+    if (n === null || n === undefined || n === "" || isNaN(Number(n))) return "—";
+    return Number(n).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
+  }
+  function val(x) { return x && typeof x === "object" && "Value" in x ? x.Value : x; }
+  /* The list's Status choices may be spelt with other capitals or spacing
+   * ("Awaiting Review"); every check below uses these exact words. */
+  var STATUSES = ["New", "Reading", "Costing", "Pricing", "Writing", "Awaiting review", "Approved", "Rejected", "Failed", "Not usable"];
+  function statusOf(x) {
+    var s = String(val(x) || "").replace(/\s+/g, " ").trim();
+    for (var i = 0; i < STATUSES.length; i++) if (STATUSES[i].toLowerCase() === s.toLowerCase()) return STATUSES[i];
+    return s;
+  }
+  function parseMaybe(text) {
+    if (!text) return null;
+    try { return JSON.parse(text); } catch (e) { return null; }
+  }
+
+  /* --------------------------------------------------------------- the API */
+  function api(action, extra) {
+    var s = settings();
+    if (!s.url || !s.key) { openSettings(); return Promise.reject(new Error("Set the flow address and team key first.")); }
+    var body = Object.assign({ action: action, key: s.key }, extra || {});
+    return fetch(s.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+          if (!res.ok) {
+            var why = (data && (data.error && (data.error.message || data.error))) || text || ("HTTP " + res.status);
+            if (res.status === 401) why = "The team key was refused. Check it in Settings.";
+            throw new Error(typeof why === "string" ? why : JSON.stringify(why));
+          }
+          return data;
+        });
+      }, function () {
+        throw new Error("Could not reach the flow. Check the flow address in Settings and your connection.");
+      });
+  }
+  function fail(e) { toast(e.message || String(e)); }
+
+  /* ------------------------------------------------------------- settings */
+  function openSettings() {
+    var s = settings();
+    var url = el("input", { type: "url", value: s.url, placeholder: "https://… (HTTP URL of the Renewals – API flow)" });
+    var key = el("input", { type: "password", value: s.key, placeholder: "Team key" });
+    var who = el("input", { type: "text", value: s.who, placeholder: "Your name (shown on jobs you create)" });
+    var result = el("div", { class: "msgs" });
+    var dlg = el("div", { class: "overlay" }, [el("div", { class: "dialog", role: "dialog", "aria-label": "Settings" }, [
+      el("h2", { text: "Settings" }),
+      el("p", { class: "muted small", text: "Kept on this computer only. Ask whoever set up the flows for the address and the team key." }),
+      el("label", { text: "Flow address" }), url,
+      el("label", { text: "Team key" }), key,
+      el("label", { text: "Your name" }), who,
+      result,
+      el("div", { class: "row spread" }, [
+        el("button", { type: "button", text: "Test connection", onclick: function () {
+          store("url", url.value.trim()); store("key", key.value.trim()); store("who", who.value.trim());
+          result.innerHTML = ""; result.appendChild(el("div", { class: "msg", text: "Testing…" }));
+          api("ping").then(function () {
+            result.innerHTML = ""; result.appendChild(el("div", { class: "msg ok", text: "Connected – the flow answered." }));
+          }, function (e) {
+            result.innerHTML = ""; result.appendChild(el("div", { class: "msg bad", text: e.message }));
+          });
+        } }),
+        el("div", { class: "row" }, [
+          el("button", { type: "button", text: "Cancel", onclick: function () { dlg.remove(); } }),
+          el("button", { type: "button", class: "primary", text: "Save", onclick: function () {
+            store("url", url.value.trim()); store("key", key.value.trim()); store("who", who.value.trim());
+            dlg.remove(); showHome();
+          } })
+        ])
+      ])
+    ])]);
+    document.body.appendChild(dlg);
+    (s.url ? key : url).focus();
+  }
+  document.getElementById("settingsBtn").onclick = openSettings;
+  document.getElementById("home").onclick = function () { showHome(); };
+  document.getElementById("home").onkeydown = function (e) { if (e.key === "Enter") showHome(); };
+
+  /* ------------------------------------------------------------------ home */
+  function stopPoll() { clearTimeout(state.poll); state.poll = null; }
+  function showHome() {
+    stopPoll(); state.view = "home"; state.job = null;
+    main.innerHTML = "";
+    var s = settings();
+    main.appendChild(el("div", { class: "row spread" }, [
+      el("div", {}, [el("h1", { text: "Jobs" }), el("p", { class: "muted", text: "Each job turns one condition assessment or works document into a renewal justification." })]),
+      el("button", { class: "primary", type: "button", text: "+ New job", onclick: showNew })
+    ]));
+    if (!s.url || !s.key) {
+      main.appendChild(el("div", { class: "card" }, [
+        el("h2", { text: "First, connect to the flows" }),
+        el("p", { text: "Open Settings and enter the flow address and team key." }),
+        el("button", { class: "primary", type: "button", text: "Open Settings", onclick: openSettings })
+      ]));
+      return;
+    }
+    var GROUPS = [
+      ["In progress", "var(--busy)", ["New", "Reading", "Costing", "Pricing", "Writing"]],
+      ["Awaiting review", "var(--warn)", ["Awaiting review"]],
+      ["Approved", "var(--ok)", ["Approved"]],
+      ["Needs attention", "var(--bad)", ["Failed", "Not usable", "Rejected"]]
+    ];
+    var picked = null;
+    var tiles = el("div", { class: "tiles hidden" });
+    main.appendChild(tiles);
+    function drawTiles() {
+      tiles.innerHTML = "";
+      tiles.classList.toggle("hidden", !state.jobs.length);
+      GROUPS.forEach(function (g, i) {
+        var n = state.jobs.filter(function (j) { return g[2].indexOf(j.status) >= 0; }).length;
+        tiles.appendChild(el("button", { type: "button", class: "tile", "aria-pressed": String(picked === i), style: "--tone:" + g[1],
+          onclick: function () { picked = picked === i ? null : i; drawTiles(); draw(); } }, [
+          el("span", { class: "n", text: String(n) }), el("span", { class: "l", text: g[0] })
+        ]));
+      });
+    }
+    var find = el("input", { type: "text", placeholder: "Find a job by name, asset or status", "aria-label": "Find a job" });
+    var list = el("div", { class: "scroll" }, [el("p", { class: "muted", text: "Loading jobs…" })]);
+    main.appendChild(el("div", { class: "card" }, [find, list]));
+    function draw() {
+      var q = find.value.trim().toLowerCase();
+      var rows = state.jobs.filter(function (j) {
+        if (picked !== null && GROUPS[picked][2].indexOf(j.status) < 0) return false;
+        return !q || [j.title, j.asset, j.status].join(" ").toLowerCase().indexOf(q) >= 0;
+      });
+      list.innerHTML = "";
+      if (!rows.length) { list.appendChild(el("p", { class: "muted", text: state.jobs.length ? "No job matches." : "No jobs yet. Start one with + New job." })); return; }
+      list.appendChild(el("table", {}, [
+        el("thead", {}, [el("tr", {}, ["Job", "Asset", "Status", "Estimate", "Updated"].map(function (h) { return el("th", { text: h }); }))]),
+        el("tbody", {}, rows.map(function (j) {
+          return el("tr", { class: "click", tabindex: "0", onclick: function () { openJob(j.id); }, onkeydown: function (e) { if (e.key === "Enter") openJob(j.id); } }, [
+            el("td", { text: j.title || ("Job " + j.id) }), el("td", { text: j.asset || "" }), el("td", {}, [chip(j.status)]),
+            el("td", { class: "money", text: j.total != null && j.total !== "" ? money(j.total) : "—" }),
+            el("td", { class: "muted small", text: j.modified ? new Date(j.modified).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "" })
+          ]);
+        }))
+      ]));
+    }
+    find.addEventListener("input", draw);
+    api("list").then(function (rows) {
+      state.jobs = (Array.isArray(rows) ? rows : (rows && rows.value) || []).map(function (r) {
+        return { id: r.id || r.ID, title: r.title || r.Title, asset: r.asset || r.AssetName, status: statusOf(r.status || r.Status), total: r.total != null ? r.total : r.EstimateTotal, modified: r.modified || r.Modified };
+      });
+      drawTiles(); draw();
+    }, function (e) { list.innerHTML = ""; list.appendChild(el("div", { class: "msg bad", text: e.message })); });
+  }
+
+  /* --------------------------------------------------------------- new job */
+  var MAX_MB = 25;
+  function showNew() {
+    stopPoll(); state.view = "new";
+    main.innerHTML = "";
+    var title = el("input", { type: "text", placeholder: "e.g. SPS-MOR118 renewal" });
+    var asset = el("input", { type: "text", placeholder: "e.g. SPS-MOR118, 14 Coach Road Morayfield" });
+    var kind = el("select", {}, [el("option", { text: "Condition assessment" }), el("option", { text: "General works" })]);
+    var extra = el("textarea", { placeholder: "Optional: anything the run should know, e.g. \"Pump station\", \"only the inlet works are in scope\"", style: "min-height:70px" });
+    var file = el("input", { type: "file", accept: ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    var box = el("div", { class: "msgs" });
+    var go = el("button", { class: "primary", type: "button", text: "Create job" });
+    go.onclick = function () {
+      box.innerHTML = "";
+      var f = file.files && file.files[0];
+      var problems = [];
+      if (!title.value.trim()) problems.push("Give the job a name.");
+      if (!f) problems.push("Choose the document (PDF or Word).");
+      else if (!/\.(pdf|docx)$/i.test(f.name)) problems.push("The document must be a PDF or a Word (.docx) file.");
+      else if (f.size > MAX_MB * 1024 * 1024) problems.push("The document is over " + MAX_MB + " MB.");
+      if (problems.length) { problems.forEach(function (t) { box.appendChild(el("div", { class: "msg bad", text: t })); }); return; }
+      go.disabled = true; go.textContent = "Uploading…";
+      var reader = new FileReader();
+      reader.onload = function () {
+        var b64 = String(reader.result).split(",")[1] || "";
+        var safe = f.name.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim();
+        api("create", {
+          fields: { Title: title.value.trim(), AssetName: asset.value.trim(), DocType: kind.value, CreatedByName: settings().who || "", ExtraContext: extra.value.trim() },
+          file: { name: safe, content: b64 }
+        }).then(function (res) {
+          toast("Job created – the run has started");
+          openJob(res && (res.id || res.ID));
+        }, function (e) { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: e.message })); });
+      };
+      reader.onerror = function () { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: "Could not read the file." })); };
+      reader.readAsDataURL(f);
+    };
+    main.appendChild(el("div", { class: "card" }, [
+      el("h1", { text: "New job" }),
+      el("p", { class: "muted", text: "The document is saved to OneDrive and the flow does the rest in one run: it reads the document, chooses the cost lines, prices them in the cost tool, writes 2.1–2.4, fills the template and puts everything in the job's project folder for the engineer to review." }),
+      el("div", { class: "grid2" }, [
+        el("div", {}, [el("label", { text: "Job name" }), title]),
+        el("div", {}, [el("label", { text: "Asset" }), asset])
+      ]),
+      el("label", { text: "Document type" }), kind,
+      el("label", { text: "Document" }), file,
+      el("label", { text: "Extra context (optional)" }), extra,
+      box,
+      el("div", { class: "row", style: "margin-top:12px" }, [el("button", { type: "button", text: "Cancel", onclick: showHome }), go])
+    ]));
+    title.focus();
+  }
+
+  /* ---------------------------------------------------------------- a job */
+  var STAGES = [
+    ["Read the document", ["Reading"]],
+    ["Choose the cost lines", ["Costing"]],
+    ["Price in the estimate workbook", ["Pricing"]],
+    ["Write the sections and the document", ["Writing"]],
+    ["Engineer's review", ["Awaiting review"]]
+  ];
+  var ORDER = ["New", "Reading", "Costing", "Pricing", "Writing", "Awaiting review", "Approved"];
+  function num(x) { return x === null || x === undefined || x === "" ? null : Number(x); }
+  function normalise(raw) {
+    var j = raw || {};
+    return {
+      id: j.ID || j.id, title: j.Title || "", asset: j.AssetName || "", docType: val(j.DocType) || "",
+      status: statusOf(j.Status) || "New", source: j.SourceLink || "", extra: j.ExtraContext || "",
+      facts: parseMaybe(j.FactsJSON), lines: parseMaybe(j.LinesJSON), sections: parseMaybe(j.SectionsJSON),
+      estimateFile: j.EstimateFile || "", subtotal: num(j.EstimateSubtotal), contingency: num(j.EstimateContingency), total: num(j.EstimateTotal),
+      ratesVersion: j.RatesVersion || "", notes: String(j.ReviewNotes || "").split(/\r?\n/).filter(function (s) { return s.trim() && s.trim() !== "None."; }),
+      folderLink: j.FolderLink || "", docLink: j.DocumentLink || "", pdfLink: j.PdfLink || "", problem: j.ProblemNote || "", approval: j.ApprovalComments || ""
+    };
+  }
+  function openJob(id) {
+    stopPoll(); state.view = "job";
+    main.innerHTML = ""; main.appendChild(el("p", { class: "muted", text: "Loading the job…" }));
+    api("get", { jobId: Number(id) }).then(function (raw) {
+      state.job = normalise(raw);
+      drawJob();
+    }, function (e) { main.innerHTML = ""; main.appendChild(el("div", { class: "msg bad", text: e.message })); main.appendChild(el("button", { type: "button", text: "Back to jobs", onclick: showHome })); });
+  }
+  function refreshJob(quiet) {
+    var id = state.job && state.job.id;
+    if (!id) return Promise.resolve();
+    return api("get", { jobId: Number(id) }).then(function (raw) {
+      if (state.view !== "job" || !state.job || state.job.id !== id) return;
+      var was = state.job.status;
+      state.job = normalise(raw);
+      if (!quiet || was !== state.job.status) drawJob(); else schedulePoll();
+    }, function (e) { if (!quiet) fail(e); schedulePoll(); });
+  }
+  function busy(status) { return ["New", "Reading", "Costing", "Pricing", "Writing"].indexOf(status) >= 0; }
+  function schedulePoll() {
+    stopPoll();
+    if (state.view === "job" && state.job && busy(state.job.status)) {
+      state.poll = setTimeout(function () { refreshJob(true); }, Number(store("pollms")) || 8000);
+    }
+  }
+
+  function drawJob() {
+    var j = state.job;
+    main.innerHTML = "";
+    main.appendChild(el("p", {}, [el("button", { class: "link", type: "button", text: "‹ All jobs", onclick: showHome })]));
+    main.appendChild(el("div", { class: "card" }, [
+      el("div", { class: "row spread" }, [
+        el("div", {}, [el("h1", { text: j.title || ("Job " + j.id) }), el("p", { class: "muted", text: [j.asset, j.docType, "Job " + j.id].filter(Boolean).join(" · ") })]),
+        el("div", { class: "row" }, [chip(j.status), el("button", { type: "button", text: "Refresh", onclick: function () { refreshJob(false); } })])
+      ]),
+      /* One place for everything the job made: the project folder holds the
+       * uploaded document, the estimate, the Word document and the PDF. Jobs
+       * from before there was a folder keep their separate links. */
+      el("p", { class: "links small" }, j.folderLink ? [
+        el("a", { href: j.folderLink, target: "_blank", rel: "noopener", text: "Open project folder" })
+      ] : [
+        j.source ? el("a", { href: j.source, target: "_blank", rel: "noopener", text: "Source document" }) : null,
+        j.estimateFile ? el("a", { href: j.estimateFile, target: "_blank", rel: "noopener", text: "Estimate workbook" }) : null,
+        j.docLink ? el("a", { href: j.docLink, target: "_blank", rel: "noopener", text: "Word document" }) : null,
+        j.pdfLink ? el("a", { href: j.pdfLink, target: "_blank", rel: "noopener", text: "PDF" }) : null
+      ])
+    ]));
+    main.appendChild(progressCard(j));
+    if (j.total != null) main.appendChild(estimateCard(j));
+    if (j.notes.length || DONE_STATES.indexOf(j.status) >= 0) main.appendChild(notesCard(j));
+    if (j.facts || j.lines || j.sections) main.appendChild(detailsCard(j));
+    main.appendChild(el("div", { class: "card" }, [
+      el("h2", { text: "Run it again" }),
+      el("p", { class: "muted small", text: "Reads the same document again from the start – for example after the rates, the risk matrix or a prompt has been updated. A new estimate and document are made; the old ones stay in OneDrive." }),
+      el("button", { type: "button", text: "Run again", disabled: busy(j.status), onclick: function () {
+        if (!confirm("Run this job again from the start? It makes a new estimate and document, and sends a new review request.")) return;
+        api("rerun", { jobId: Number(j.id) }).then(function () { toast("Started again"); refreshJob(false); }, fail);
+      } })
+    ]));
+    main.appendChild(el("div", { class: "card" }, [
+      el("h2", { text: "Delete this job" }),
+      el("p", { class: "muted small", text: "Takes the job off the list. Its files – the source document, the estimate workbook and the Word document – stay in OneDrive." }),
+      el("button", { type: "button", class: "danger", text: "Delete job", onclick: function (ev) {
+        if (!confirm("Delete \u201c" + (j.title || ("Job " + j.id)) + "\u201d from the list? This can't be undone.")) return;
+        var btn = ev.currentTarget; btn.disabled = true; btn.textContent = "Deleting…";
+        api("delete", { jobId: Number(j.id) }).then(function () { toast("Job deleted"); showHome(); }, function (e) {
+          btn.disabled = false; btn.textContent = "Delete job"; fail(e);
+        });
+      } })
+    ]));
+    schedulePoll();
+  }
+  var DONE_STATES = ["Awaiting review", "Approved", "Rejected"];
+  function progressCard(j) {
+    var at = ORDER.indexOf(j.status);
+    var stopped = ["Failed", "Not usable"].indexOf(j.status) >= 0;
+    var list = el("ol", { class: "stages" });
+    STAGES.forEach(function (s, i) {
+      var stageAt = i + 1; // ORDER index of the status that means this stage is running
+      var state_ = "todo";
+      if (j.status === "Approved" || j.status === "Rejected") state_ = "done";
+      else if (!stopped && at > stageAt) state_ = "done";
+      else if (!stopped && at === stageAt) state_ = i === 4 ? "wait" : "now";
+      list.appendChild(el("li", { class: "stage " + state_ }, [
+        el("span", { class: "dot", text: state_ === "done" ? "✓" : String(i + 1) }),
+        el("span", { text: s[0] }),
+        state_ === "now" ? el("span", { class: "chip busy", text: "working…" }) : state_ === "wait" ? el("span", { class: "chip warn", text: "with the engineer" }) : null
+      ]));
+    });
+    var kids = [el("h2", { text: "Progress" }), list];
+    if (j.status === "New") kids.push(el("p", { class: "small muted", text: "Waiting for the flow to start…" }));
+    if (busy(j.status)) kids.push(el("p", { class: "small muted", text: "The whole run usually takes a few minutes. This page checks by itself." }));
+    if (j.status === "Failed") kids.push(el("div", { class: "msg bad", text: "The flow stopped: " + (j.problem || "see the run history in Power Automate") + ". Fix the cause, then Run again." }));
+    if (j.status === "Not usable") kids.push(el("div", { class: "msg warn", text: "The document was read as not usable for a renewal: " + (j.problem || "") }));
+    if (j.status === "Approved") kids.push(el("div", { class: "msg ok", text: "Approved." + (j.approval ? " Comments: " + j.approval : "") }));
+    if (j.status === "Rejected") kids.push(el("div", { class: "msg bad", text: "Rejected." + (j.approval ? " Comments: " + j.approval : "") }));
+    return el("div", { class: "card" }, kids);
+  }
+  function estimateCard(j) {
+    return el("div", { class: "card" }, [
+      el("h2", { text: "Estimate" }),
+      el("div", { class: "row", style: "gap:28px;margin-top:8px" }, [
+        j.subtotal != null ? el("div", {}, [el("div", { class: "small muted", text: "Subtotal" }), el("div", { class: "money", text: money(j.subtotal) })]) : null,
+        j.contingency != null ? el("div", {}, [el("div", { class: "small muted", text: "Contingency" }), el("div", { class: "money", text: money(j.contingency) })]) : null,
+        el("div", {}, [el("div", { class: "small muted", text: "Total" }), el("div", { class: "money big", text: money(j.total) })]),
+        el("div", {}, [el("div", { class: "small muted", text: "Rates" }), el("div", { text: j.ratesVersion || "—" })])
+      ])
+    ]);
+  }
+  function notesCard(j) {
+    return el("div", { class: "card" }, [
+      el("h2", { text: "For the reviewing engineer (" + j.notes.length + ")" }),
+      el("p", { class: "muted small", text: "Everything the run could not be sure of. The same list is at the top of the document and in the review request." }),
+      j.notes.length ? el("ul", {}, j.notes.map(function (n) {
+        var cls = /^NOT PRICED|NOT IN MATRIX|dollar figure/i.test(n) ? "bad" : /^Assumed/i.test(n) ? "warn" : "";
+        return el("li", { class: cls ? "note " + cls : "note", text: n });
+      })) : el("p", { text: "Nothing flagged." })
+    ]);
+  }
+  function detailsCard(j) {
+    var kids = [el("h2", { text: "What the run produced" })];
+    if (j.facts) kids.push(el("details", {}, [el("summary", { text: "Facts read from the document (" + (j.facts.items || []).length + " items)" }), factsTable(j.facts)]));
+    if (j.lines && j.lines.lines) kids.push(el("details", {}, [el("summary", { text: "Cost lines (" + j.lines.lines.length + ")" }), el("div", { class: "scroll" }, [el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["Line", "Code", "Qty", "Basis", "Note"].map(function (h) { return el("th", { text: h }); }))]),
+      el("tbody", {}, j.lines.lines.map(function (l) { return el("tr", {}, [l.Line, l.Code, l.Qty == null ? "—" : l.Qty, l.Basis, l.Note].map(function (v) { return el("td", { text: v == null ? "" : String(v) }); })); }))
+    ])])]));
+    if (j.sections) {
+      var s = j.sections, r = s.do_nothing_risks || {};
+      kids.push(el("details", {}, [el("summary", { text: "Sections as written" }),
+        el("h3", { text: "2.1 Context and Background" }), el("p", { class: "pre", text: s.context_background || "" }),
+        el("h3", { text: "2.2 Project Location" }), el("p", { class: "pre", text: s.project_location || "" }),
+        el("h3", { text: "2.3 Do Nothing Risks" }), el("p", { class: "pre", text: r.summary || "" }),
+        el("div", { class: "scroll" }, [el("table", {}, [
+          el("thead", {}, [el("tr", {}, ["Risk", "Likelihood", "Consequence", "Justification"].map(function (h) { return el("th", { text: h }); }))]),
+          el("tbody", {}, (r.risks || []).map(function (x) { return el("tr", {}, [x.risk, x.likelihood, x.consequence, x.justification].map(function (v) { return el("td", { text: v || "" }); })); }))
+        ])]),
+        el("h3", { text: "2.4 Cost Estimate (wording, before the figures are put in)" }), el("p", { class: "pre", text: s.cost_estimate || "" })
+      ]));
+    }
+    return el("div", { class: "card" }, kids);
+  }
+
+  function factsTable(f) {
+    var d = f.document || {}, s = f.site || {};
+    var wrap = el("div", { class: "scroll" });
+    wrap.appendChild(el("table", { class: "facts" }, [el("tbody", {}, [
+      ["Document", (d.type || "") + (d.title ? " – " + d.title : "")],
+      ["Site", [s.name, s.location].filter(Boolean).join(", ")],
+      ["Date / inspector", [d.inspection_date || d.date, d.inspector || d.author].filter(Boolean).join(" · ")]
+    ].map(function (r) { return el("tr", {}, [el("th", { text: r[0] }), el("td", { text: r[1] || "—" })]); }))]));
+    wrap.appendChild(el("h3", { text: "Items (" + (f.items || []).length + ")" }));
+    wrap.appendChild(el("table", {}, [
+      el("thead", {}, [el("tr", {}, ["#", "Asset", "Rating", "Works", "Count", "Evidence"].map(function (h) { return el("th", { text: h }); }))]),
+      el("tbody", {}, (f.items || []).map(function (it) {
+        var ev = (it.evidence || [])[0] || {};
+        return el("tr", {}, [
+          el("td", { text: String(it.item_no || "") }), el("td", { text: it.asset || "" }),
+          el("td", { text: it.condition_rating || "" }),
+          el("td", {}, [it.works_required || "", el("div", { class: "small muted", text: it.works_basis ? "(" + it.works_basis + ")" : "" })]),
+          el("td", { text: it.count == null ? "—" : String(it.count) + (it.count_basis ? " (" + it.count_basis + ")" : "") }),
+          el("td", { class: "small", text: ev.quote ? "“" + ev.quote + "” p" + (ev.page != null ? ev.page : "?") : "—" })
+        ]);
+      }))
+    ]));
+    if ((f.gaps || []).length) { wrap.appendChild(el("h3", { text: "Gaps" })); wrap.appendChild(el("ul", {}, f.gaps.map(function (g) { return el("li", { text: g }); }))); }
+    if ((f.warnings || []).length) { wrap.appendChild(el("h3", { text: "Warnings" })); wrap.appendChild(el("ul", {}, f.warnings.map(function (g) { return el("li", { text: g }); }))); }
+    return wrap;
+  }
+  // Exposed for the tests only.
+  window.RENEWALS = { normalise: normalise };
+  showHome();
+})();
+</script>
+</body>
+</html>
