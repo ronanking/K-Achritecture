@@ -468,12 +468,6 @@ summary { cursor: pointer; font-weight: 600; }
    * only when a PDF is chosen) – condition assessments are long because of
    * their photo appendices, which the reading skips anyway. */
   var MAX_PAGES = 50;
-  /* The Read prompt also takes 25 MB at most for the document. A PDF over
-   * that is not refused straight away – the read times out and Power
-   * Automate retries it again and again – so it is stopped here instead. */
-  var READ_MB = 25;
-  function mb(bytes) { return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0) + " MB"; }
-  var TOO_BIG = "Pick fewer pages, or make the PDF smaller first – in Adobe Acrobat, File → Reduce File Size (or Save as Other → Reduced Size PDF).";
   var pdfLibLoading = null;
   function loadPdfLib() {
     if (window.PDFLib) return Promise.resolve(window.PDFLib);
@@ -547,7 +541,7 @@ summary { cursor: pointer; font-weight: 600; }
     var pageRange = el("input", { type: "text", value: "1-" + MAX_PAGES, "aria-label": "Pages to send", style: "max-width:260px" });
     var pagePick = el("div", { class: "how hidden" }, [
       el("strong", { text: "This PDF is too long to read in one go" }),
-      el("p", { class: "small", style: "margin:4px 0 8px", text: "The reader takes " + MAX_PAGES + " pages and " + READ_MB + " MB at most. Choose the pages that matter – the report itself, not the photo appendices. Fewer pages read faster and more reliably. Only these pages are sent." }),
+      el("p", { class: "small", style: "margin:4px 0 8px", text: "The reader takes " + MAX_PAGES + " pages at most. Choose the pages that matter – the report itself, not the photo appendices. Only these pages are sent." }),
       el("label", { text: "Pages to send", style: "margin-top:0" }), pageRange,
       el("p", { class: "small muted", style: "margin:4px 0 0", text: "For example 1-50, or 1-35, 140-146" })
     ]);
@@ -563,8 +557,7 @@ summary { cursor: pointer; font-weight: 600; }
         if (pdfInfo.file !== f) return;
         var n = doc.getPageCount(); // throws on a damaged PDF – caught below
         pdfInfo.doc = doc; pdfInfo.count = n;
-        var big = f.size > READ_MB * 1048576;
-        pageInfo.textContent = n + " pages, " + mb(f.size) + (n > MAX_PAGES ? "" : big ? " – too big for the reader (" + READ_MB + " MB at most). " + TOO_BIG : " – fine.");
+        pageInfo.textContent = n + " pages" + (n > MAX_PAGES ? "" : " – fine.");
         if (n > MAX_PAGES) { pageRange.value = "1-" + MAX_PAGES; pagePick.classList.remove("hidden"); }
       }).catch(function () {
         if (pdfInfo.file !== f) return;
@@ -585,8 +578,6 @@ summary { cursor: pointer; font-weight: 600; }
       if (f && pdfInfo.file === f && pdfInfo.count > MAX_PAGES) {
         pages = parsePages(pageRange.value, pdfInfo.count);
         if (typeof pages === "string") problems.push(pages);
-      } else if (f && /\.pdf$/i.test(f.name) && f.size > READ_MB * 1048576 && f.size <= MAX_MB * 1048576) {
-        problems.push("The PDF is " + mb(f.size) + " – the reader takes " + READ_MB + " MB at most. " + TOO_BIG);
       }
       if (problems.length) { problems.forEach(function (t) { box.appendChild(el("div", { class: "msg bad", text: t })); }); return; }
       go.disabled = true; go.textContent = pages ? "Cutting the PDF…" : "Uploading…";
@@ -612,11 +603,6 @@ summary { cursor: pointer; font-weight: 600; }
             return out.save();
           });
         }).then(function (bytes) {
-          if (bytes.length > READ_MB * 1048576) {
-            go.disabled = false; go.textContent = "Create job";
-            box.appendChild(el("div", { class: "msg bad", text: "Pages " + label + " come to " + mb(bytes.length) + " – the reader takes " + READ_MB + " MB at most. " + TOO_BIG }));
-            return;
-          }
           upload(bytesToB64(bytes), safe.replace(/\.pdf$/i, "") + " (pages " + label + ").pdf");
         }, function () {
           go.disabled = false; go.textContent = "Create job";
@@ -914,7 +900,7 @@ summary { cursor: pointer; font-weight: 600; }
         "Pick the kind of asset – pump station, main, valve, hydrant and so on. It tells the run what it's reading about, so it looks for the right works and cost items. If it isn't listed, choose Other and type it in.",
         "Document type: Condition assessment for a CA report, General works for any other document describing works that need doing.",
         "The document can be a PDF or a Word file, up to 70 MB. A scanned PDF works as long as it's readable.",
-        "The reader takes 50 pages and 25 MB at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent. If the pages still come to more than 25 MB, pick fewer or reduce the file size in Acrobat."],
+        "The reader takes 50 pages at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent."],
       tip: "Extra context is read by the run too. Use it to steer it – for example \u201conly the inlet works are in scope\u201d or \u201cthe switchboard was replaced in 2023\u201d." },
     { title: "Watch it run",
       beat: "The run takes a few minutes. The page shows each stage and checks by itself.",
