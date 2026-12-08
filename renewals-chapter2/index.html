@@ -252,7 +252,8 @@ summary { cursor: pointer; font-weight: 600; }
           if (!res.ok) {
             var why = (data && (data.error && (data.error.message || data.error))) || text || ("HTTP " + res.status);
             if (res.status === 401) why = "The team key was refused. Check it in Settings.";
-            throw new Error(typeof why === "string" ? why : JSON.stringify(why));
+            var err = new Error(typeof why === "string" ? why : JSON.stringify(why));
+            err.status = res.status; throw err;
           }
           return data;
         });
@@ -626,7 +627,7 @@ summary { cursor: pointer; font-weight: 600; }
                 if (!res || !res.id) throw new Error("The flow saved part " + (k + 1) + " but didn't send back its id.");
                 ids.push(String(res.id)); return ids;
               }, function (e) {
-                if (k === 0 && /unknown action/i.test(e.message)) return null; // flow not updated yet
+                if (k === 0 && e.status === 400) return null; // a flow without the part action: send it whole
                 throw e;
               });
             }, function () { return null; }); // can't be cut (protected): send it whole
