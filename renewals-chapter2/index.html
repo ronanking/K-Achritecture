@@ -468,6 +468,12 @@ summary { cursor: pointer; font-weight: 600; }
    * only when a PDF is chosen) – condition assessments are long because of
    * their photo appendices, which the reading skips anyway. */
   var MAX_PAGES = 50;
+  /* Each Read document call has about 2 minutes. Fifty pages run past that,
+   * so a PDF over 10 pages is also sent as parts of 10 pages, which the flow
+   * reads one by one and puts back together (the "part" action saves each
+   * part and answers with its file id; the job carries the ids). A flow
+   * without the "part" action gets the document whole, as before. */
+  var PART_PAGES = 10;
   var pdfLibLoading = null;
   function loadPdfLib() {
     if (window.PDFLib) return Promise.resolve(window.PDFLib);
@@ -494,6 +500,23 @@ summary { cursor: pointer; font-weight: 600; }
     }
     if (out.length > MAX_PAGES) return "That's " + out.length + " pages – the reader takes " + MAX_PAGES + " at most.";
     return out;
+  }
+  // [0,1,2,9] → "1-3,10"
+  function pageLabel(idx) {
+    var out = [], i = 0;
+    while (i < idx.length) {
+      var j = i; while (j + 1 < idx.length && idx[j + 1] === idx[j] + 1) j++;
+      out.push(j > i ? (idx[i] + 1) + "-" + (idx[j] + 1) : String(idx[i] + 1)); i = j + 1;
+    }
+    return out.join(",");
+  }
+  function cutPdf(src, idx) {
+    return window.PDFLib.PDFDocument.create().then(function (out) {
+      return out.copyPages(src, idx).then(function (copied) {
+        copied.forEach(function (pg) { out.addPage(pg); });
+        return out.save();
+      });
+    });
   }
   function bytesToB64(bytes) {
     var bin = "", step = 0x8000;
@@ -583,36 +606,60 @@ summary { cursor: pointer; font-weight: 600; }
       go.disabled = true; go.textContent = pages ? "Cutting the PDF…" : "Uploading…";
       var safe = f.name.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim();
       var typeName = assetType[0] === "OTHER" ? otherType.value.trim() : assetType[1] + " (" + assetType[0] + ")";
+      var base = safe.replace(/\.pdf$/i, "");
+      var doc = f && pdfInfo.file === f ? pdfInfo.doc : null;
+      var sendIdx = pages || (doc ? doc.getPageIndices() : null);
+      function stop(text) { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: text })); }
+      // The parts, one request each, in order. null back if the flow has no "part" action yet.
+      function sendParts() {
+        if (!doc || !sendIdx || sendIdx.length <= PART_PAGES) return Promise.resolve(null);
+        var chunks = [];
+        for (var i = 0; i < sendIdx.length; i += PART_PAGES) chunks.push(sendIdx.slice(i, i + PART_PAGES));
+        var ids = [];
+        return chunks.reduce(function (p, chunk, k) {
+          return p.then(function (r) {
+            if (r === null) return null;
+            go.textContent = "Sending part " + (k + 1) + " of " + chunks.length + "…";
+            return cutPdf(doc, chunk).then(function (bytes) {
+              var name = base + " – part " + (k + 1) + " of " + chunks.length + " (pages " + pageLabel(chunk) + ").pdf";
+              return api("part", { file: { name: name, content: bytesToB64(bytes) } }).then(function (res) {
+                if (!res || !res.id) throw new Error("The flow saved part " + (k + 1) + " but didn't send back its id.");
+                ids.push(String(res.id)); return ids;
+              }, function (e) {
+                if (k === 0 && /unknown action/i.test(e.message)) return null; // flow not updated yet
+                throw e;
+              });
+            }, function () { return null; }); // can't be cut (protected): send it whole
+          });
+        }, Promise.resolve(ids));
+      }
       function upload(b64, name) {
-        go.textContent = "Uploading…";
-        api("create", {
-          fields: { Title: title.value.trim(), AssetName: asset.value.trim(), DocType: kind.value, CreatedByName: settings().who || "",
-            AssetType: typeName, ExtraContext: ("Asset type: " + typeName + ". " + extra.value.trim()).trim() },
-          file: { name: name, content: b64 }
+        sendParts().then(function (partIds) {
+          go.textContent = "Uploading…";
+          var req = {
+            fields: { Title: title.value.trim(), AssetName: asset.value.trim(), DocType: kind.value, CreatedByName: settings().who || "",
+              AssetType: typeName, ExtraContext: ("Asset type: " + typeName + ". " + extra.value.trim()).trim() },
+            file: { name: name, content: b64 }
+          };
+          if (partIds && partIds.length) req.partIds = partIds;
+          return api("create", req);
         }).then(function (res) {
           toast("Job created – the run has started");
           if (res && (res.id || res.ID)) markStart(res.id || res.ID);
           openJob(res && (res.id || res.ID));
-        }, function (e) { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: e.message })); });
+        }, function (e) { stop(e.message); });
       }
       if (pages) {
-        var PDFLib = window.PDFLib, label = pageRange.value.replace(/\s+/g, "").replace(/–/g, "-");
-        PDFLib.PDFDocument.create().then(function (out) {
-          return out.copyPages(pdfInfo.doc, pages).then(function (copied) {
-            copied.forEach(function (pg) { out.addPage(pg); });
-            return out.save();
-          });
-        }).then(function (bytes) {
-          upload(bytesToB64(bytes), safe.replace(/\.pdf$/i, "") + " (pages " + label + ").pdf");
+        cutPdf(pdfInfo.doc, pages).then(function (bytes) {
+          upload(bytesToB64(bytes), base + " (pages " + pageLabel(pages) + ").pdf");
         }, function () {
-          go.disabled = false; go.textContent = "Create job";
-          box.appendChild(el("div", { class: "msg bad", text: "Couldn't cut this PDF (it may be protected). Save the pages you need as a new PDF – in Adobe Acrobat, Organize Pages → Extract – and choose that instead." }));
+          stop("Couldn't cut this PDF (it may be protected). Save the pages you need as a new PDF – in Adobe Acrobat, Organize Pages → Extract – and choose that instead.");
         });
         return;
       }
       var reader = new FileReader();
       reader.onload = function () { upload(String(reader.result).split(",")[1] || "", safe); };
-      reader.onerror = function () { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: "Could not read the file." })); };
+      reader.onerror = function () { stop("Could not read the file."); };
       reader.readAsDataURL(f);
     };
     main.appendChild(el("div", { class: "card" }, [
@@ -900,7 +947,8 @@ summary { cursor: pointer; font-weight: 600; }
         "Pick the kind of asset – pump station, main, valve, hydrant and so on. It tells the run what it's reading about, so it looks for the right works and cost items. If it isn't listed, choose Other and type it in.",
         "Document type: Condition assessment for a CA report, General works for any other document describing works that need doing.",
         "The document can be a PDF or a Word file, up to 70 MB. A scanned PDF works as long as it's readable.",
-        "The reader takes 50 pages at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent."],
+        "The reader takes 50 pages at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent.",
+        "A PDF over 10 pages is sent in parts of 10 pages as well, and the run reads them one at a time – each read has only about 2 minutes. You'll see \u201cSending part 1 of 4…\u201d while it goes."],
       tip: "Extra context is read by the run too. Use it to steer it – for example \u201conly the inlet works are in scope\u201d or \u201cthe switchboard was replaced in 2023\u201d." },
     { title: "Watch it run",
       beat: "The run takes a few minutes. The page shows each stage and checks by itself.",
