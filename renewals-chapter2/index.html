@@ -111,6 +111,8 @@ tr.click:hover td { background: var(--soft); }
 .linesedit input, .linesedit select { padding: 5px 6px; font-size: 13.5px; }
 .linesedit td { padding: 4px; }
 .hidden { display: none !important; }
+.ask { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.ask p { margin: 0 0 8px; }
 .stages { list-style: none; padding: 0; margin: 10px 0 0; }
 .stage { display: flex; align-items: center; gap: 10px; padding: 7px 0; color: var(--muted); }
 .stage .dot { width: 26px; height: 26px; border-radius: 50%; background: var(--soft); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex: none; }
@@ -220,6 +222,24 @@ summary { cursor: pointer; font-weight: 600; }
     var t = el("div", { class: "toast", role: "status", text: text });
     document.body.appendChild(t);
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.remove(); }, 3500);
+  }
+  /* Asks on the page itself rather than with a browser pop-up: a browser can
+   * be set to block pop-ups from a page, and then the button did nothing. */
+  function ask(btn, question, yesLabel, yesClass, onYes) {
+    var card = btn.closest(".card") || btn.parentNode;
+    var open = card.querySelector(".ask"); if (open) { open.remove(); card.querySelectorAll("button.hidden-ask").forEach(function (b) { b.classList.remove("hidden", "hidden-ask"); }); }
+    var after = btn.parentNode.classList.contains("row") ? btn.parentNode : btn;
+    function close() { row.remove(); btn.classList.remove("hidden", "hidden-ask"); }
+    var row = el("div", { class: "ask", role: "group", "aria-label": question }, [
+      el("p", { class: "small", text: question }),
+      el("div", { class: "row" }, [
+        el("button", { type: "button", class: yesClass || "primary", text: yesLabel, onclick: function () { close(); onYes(btn); } }),
+        el("button", { type: "button", text: "Cancel", onclick: function () { close(); btn.focus(); } })
+      ])
+    ]);
+    btn.classList.add("hidden", "hidden-ask");
+    after.parentNode.insertBefore(row, after.nextSibling);
+    row.querySelector("button").focus();
   }
   function chip(status) { return el("span", { class: "chip " + (STATUS[status] || ""), text: status || "—" }); }
   function money(n) {
@@ -762,19 +782,21 @@ summary { cursor: pointer; font-weight: 600; }
     main.appendChild(el("div", { class: "card" }, [
       el("h2", { text: "Run it again" }),
       el("p", { class: "muted small", text: "Reads the same document again from the start – for example after the rates, the risk matrix or a prompt has been updated. A new estimate and document are made; the old ones stay in OneDrive." }),
-      el("button", { type: "button", text: "Run again", disabled: busy(j.status), onclick: function () {
-        if (!confirm("Run this job again from the start? It makes a new estimate and document, and sends a new review request.")) return;
-        api("rerun", { jobId: Number(j.id) }).then(function () { markStart(j.id); toast("Started again"); refreshJob(false); }, fail);
+      el("button", { type: "button", text: "Run again", disabled: busy(j.status), onclick: function (ev) {
+        ask(ev.currentTarget, "Run this job again from the start? It makes a new estimate and document, and sends a new review request.", "Yes, run it again", "primary", function () {
+          api("rerun", { jobId: Number(j.id) }).then(function () { markStart(j.id); toast("Started again"); refreshJob(false); }, fail);
+        });
       } })
     ]));
     main.appendChild(el("div", { class: "card" }, [
       el("h2", { text: "Delete this job" }),
       el("p", { class: "muted small", text: "Takes the job off the list. Its files – the source document, the estimate workbook and the Word document – stay in OneDrive." }),
       el("button", { type: "button", class: "danger", text: "Delete job", onclick: function (ev) {
-        if (!confirm("Delete \u201c" + (j.title || ("Job " + j.id)) + "\u201d from the list? This can't be undone.")) return;
-        var btn = ev.currentTarget; btn.disabled = true; btn.textContent = "Deleting…";
-        api("delete", { jobId: Number(j.id) }).then(function () { toast("Job deleted"); showHome(); }, function (e) {
-          btn.disabled = false; btn.textContent = "Delete job"; fail(e);
+        ask(ev.currentTarget, "Delete \u201c" + (j.title || ("Job " + j.id)) + "\u201d from the list? This can't be undone.", "Yes, delete it", "danger", function (btn) {
+          btn.disabled = true; btn.textContent = "Deleting…";
+          api("delete", { jobId: Number(j.id) }).then(function () { toast("Job deleted"); showHome(); }, function (e) {
+            btn.disabled = false; btn.textContent = "Delete job"; fail(e);
+          });
         });
       } })
     ]));
@@ -816,9 +838,8 @@ summary { cursor: pointer; font-weight: 600; }
       return el("div", { class: "card review " + (ok ? "done-ok" : "done-bad") }, [
         el("div", { class: "row spread" }, [
           el("h2", { text: ok ? "Approved" : "Rejected – needs changes" }),
-          el("button", { type: "button", text: "Reopen review", onclick: function () {
-            if (!confirm("Put this job back to Awaiting review?")) return;
-            send("Awaiting review", "", this);
+          el("button", { type: "button", text: "Reopen review", onclick: function (ev) {
+            ask(ev.currentTarget, "Put this job back to Awaiting review?", "Yes, reopen it", "primary", function (btn) { send("Awaiting review", "", btn); });
           } })
         ]),
         j.reviewedBy ? el("p", { class: "small muted", text: "By " + j.reviewedBy }) : null,
@@ -842,13 +863,11 @@ summary { cursor: pointer; font-weight: 600; }
       comments, box,
       el("div", { class: "row", style: "margin-top:10px" }, [
         el("button", { type: "button", class: "approve", text: "✓ Approve", onclick: function (e) {
-          if (!confirm("Approve this renewal justification?")) return;
-          send("Approved", comments.value.trim(), e.currentTarget);
+          ask(e.currentTarget, "Approve this renewal justification?", "Yes, approve it", "approve", function (btn) { send("Approved", comments.value.trim(), btn); });
         } }),
         el("button", { type: "button", class: "danger", text: "Reject – needs changes", onclick: function (e) {
           if (!comments.value.trim()) { box.innerHTML = ""; box.appendChild(el("div", { class: "msg bad", text: "Say what needs to change in the comments first." })); comments.focus(); return; }
-          if (!confirm("Reject this and send it back with your comments?")) return;
-          send("Rejected", comments.value.trim(), e.currentTarget);
+          ask(e.currentTarget, "Reject this and send it back with your comments?", "Yes, reject it", "danger", function (btn) { send("Rejected", comments.value.trim(), btn); });
         } })
       ])
     ]);
