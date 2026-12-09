@@ -886,7 +886,7 @@ summary { cursor: pointer; font-weight: 600; }
   function notesCard(j) {
     return el("div", { class: "card" }, [
       el("h2", { text: "For the reviewing engineer (" + j.notes.length + ")" }),
-      el("p", { class: "muted small", text: "Everything the run could not be sure of. The same list is at the top of the document and in the review request." }),
+      el("p", { class: "muted small", text: "Everything the run could not be sure of, for the engineer to check. The same list goes in the review request; it is not put in the document." }),
       j.notes.length ? el("ul", {}, j.notes.map(function (n) {
         var cls = /^NOT PRICED|^NOT COSTED|NOT IN MATRIX|dollar figure/i.test(n) ? "bad" : /^Assumed|keep or delete/i.test(n) ? "warn" : "";
         return el("li", { class: cls ? "note " + cls : "note", text: n });
@@ -990,7 +990,7 @@ summary { cursor: pointer; font-weight: 600; }
         "Assumed and calculated quantities – check the working against the document.",
         "Gaps – things the document didn't say that an estimate would need.",
         "Risks with a weak basis – rows in the risk table the document says little about. Keep or delete them.",
-        "The same list is in a box at the top of the Word document. Delete the box before the document goes anywhere."],
+        "The list stays here on the job page and in the review request – it isn't put in the Word document, so there's nothing to delete before it goes out."],
       tip: "Every quantity is worked out by the spreadsheet, never by the AI, so the same document always prices the same way." },
     { title: "Finish the document",
       beat: "Open the Word document from the folder and make it yours.",
