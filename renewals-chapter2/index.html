@@ -115,6 +115,9 @@ tr.click:hover td { background: var(--soft); }
 .imgrow { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 .imgrow .thumb { width: 56px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }
 .imgrow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imgrow .pg { min-width: 64px; font-variant-numeric: tabular-nums; }
+.imgrow .thumb.kind { display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: var(--accent); }
+.bad-text { color: var(--bad); }
 .ask { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
 .ask p { margin: 0 0 8px; }
 .stages { list-style: none; padding: 0; margin: 10px 0 0; }
@@ -562,25 +565,45 @@ summary { cursor: pointer; font-weight: 600; }
       img.src = url;
     });
   }
-  function imagesToPdf(files) {
-    return loadPdfLib().then(function (lib) {
-      return lib.PDFDocument.create().then(function (out) {
-        return files.reduce(function (p, f) {
-          return p.then(function () { return f.arrayBuffer(); }).then(function (buf) {
-            var b = new Uint8Array(buf);
-            var png = b[0] === 0x89 && b[1] === 0x50, jpg = b[0] === 0xFF && b[1] === 0xD8;
-            var tryEmbed = png ? out.embedPng(buf) : jpg ? out.embedJpg(buf) : Promise.reject(new Error("type"));
-            return tryEmbed.catch(function () { return redrawAsPng(f).then(function (again) { return out.embedPng(again); }); });
-          }).then(function (img) {
-            // A PDF page is 14,400 units at most each way; a very long screenshot is scaled to fit.
-            var k = Math.min(1, 14400 / img.width, 14400 / img.height);
-            var page = out.addPage([img.width * k, img.height * k]);
-            page.drawImage(img, { x: 0, y: 0, width: img.width * k, height: img.height * k });
-          });
-        }, Promise.resolve()).then(function () { return out.save(); });
-      });
+  // One picture as a page of `out`, at its own size.
+  function embedImage(out, f) {
+    return f.arrayBuffer().then(function (buf) {
+      var b = new Uint8Array(buf);
+      var png = b[0] === 0x89 && b[1] === 0x50, jpg = b[0] === 0xFF && b[1] === 0xD8;
+      var tryEmbed = png ? out.embedPng(buf) : jpg ? out.embedJpg(buf) : Promise.reject(new Error("type"));
+      return tryEmbed.catch(function () { return redrawAsPng(f).then(function (again) { return out.embedPng(again); }); });
+    }).then(function (img) {
+      // A PDF page is 14,400 units at most each way; a very long screenshot is scaled to fit.
+      var k = Math.min(1, 14400 / img.width, 14400 / img.height);
+      var page = out.addPage([img.width * k, img.height * k]);
+      page.drawImage(img, { x: 0, y: 0, width: img.width * k, height: img.height * k });
     });
   }
+  // Everything chosen for a job, made into one PDF in the order listed.
+  function combine(items) {
+    return loadPdfLib().then(function (lib) { return lib.PDFDocument.create(); }).then(function (out) {
+      return items.reduce(function (p, it) {
+        return p.then(function () {
+          if (it.kind === "image") return embedImage(out, it.file);
+          return out.copyPages(it.doc, it.doc.getPageIndices()).then(function (pgs) { pgs.forEach(function (pg) { out.addPage(pg); }); });
+        });
+      }, Promise.resolve()).then(function () { return out.save(); });
+    });
+  }
+  function b64ToBytes(b64) {
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function fileToB64(f) {
+    return new Promise(function (ok, no) {
+      var r = new FileReader();
+      r.onload = function () { ok(String(r.result).split(",")[1] || ""); };
+      r.onerror = function () { no(new Error("Could not read " + f.name + ".")); };
+      r.readAsDataURL(f);
+    });
+  }
+  function safeName(n) { return n.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim(); }
   function bytesToB64(bytes) {
     var bin = "", step = 0x8000;
     for (var i = 0; i < bytes.length; i += step) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
@@ -619,119 +642,156 @@ summary { cursor: pointer; font-weight: 600; }
       typeBtns.appendChild(b);
     });
     var extra = el("textarea", { placeholder: "Optional: anything the run should know, e.g. \"Pump station\", \"only the inlet works are in scope\"", style: "min-height:70px" });
-    var file = el("input", { type: "file", multiple: "multiple", "aria-label": "Document or screenshots",
+    var file = el("input", { type: "file", multiple: "multiple", "aria-label": "Documents or screenshots",
       accept: ".pdf,.docx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg" });
-    // What's been chosen: one PDF or Word document, or a list of screenshots.
-    var picked = { doc: null, images: [] };
-    var imgList = el("div", { class: "imglist hidden" });
-    var pasteHint = el("p", { class: "small muted", style: "margin:6px 0 0", text: "A PDF or Word document – or screenshots (PNG or JPG): choose several at once, or copy one and press Ctrl+V here to paste it." });
+    var pasteHint = el("p", { class: "small muted", style: "margin:6px 0 0", text: "PDF and Word documents, and screenshots (PNG or JPG) – as many as the job needs. Choose several at once, add more the same way, or copy a screenshot and press Ctrl+V here. They're read as one document, in the order listed." });
+    var list = el("div", { class: "imglist hidden" });
     var box = el("div", { class: "msgs" });
     var go = el("button", { class: "primary", type: "button", text: "Create job" });
-    var pdfInfo = { count: 0, doc: null, file: null };
-    var pageInfo = el("p", { class: "small muted hidden", style: "margin:6px 0 0" });
     var pageRange = el("input", { type: "text", value: "1-" + MAX_PAGES, "aria-label": "Pages to send", style: "max-width:260px" });
     var pagePick = el("div", { class: "how hidden" }, [
-      el("strong", { text: "This PDF is too long to read in one go" }),
-      el("p", { class: "small", style: "margin:4px 0 8px", text: "The reader takes " + MAX_PAGES + " pages at most. Choose the pages that matter – the report itself, not the photo appendices. Only these pages are sent." }),
+      el("strong", { text: "Too long to read in one go" }),
+      el("p", { class: "small", style: "margin:4px 0 8px", text: "The reader takes " + MAX_PAGES + " pages at most. Choose the pages that matter – the report itself, not the photo appendices. Pages are numbered through the list in order, as shown beside each file. Only these pages are sent." }),
       el("label", { text: "Pages to send", style: "margin-top:0" }), pageRange,
       el("p", { class: "small muted", style: "margin:4px 0 0", text: "For example 1-50, or 1-35, 140-146" })
     ]);
-    function drawImages() {
-      imgList.innerHTML = "";
-      imgList.classList.toggle("hidden", !picked.images.length);
-      if (!picked.images.length) return;
-      imgList.appendChild(el("p", { class: "small", style: "margin:0 0 6px", text: picked.images.length + (picked.images.length === 1 ? " screenshot" : " screenshots") +
-        " – sent as one PDF, a page each, in this order." + (picked.images.length > MAX_PAGES ? " That's more than " + MAX_PAGES + ", the most the reader takes." : "") }));
-      picked.images.forEach(function (f, i) {
-        var url = URL.createObjectURL(f);
-        var thumb = el("img", { src: url, alt: "", class: "thumb" });
-        thumb.onload = function () { URL.revokeObjectURL(url); };
-        imgList.appendChild(el("div", { class: "imgrow" }, [
-          el("span", { class: "small muted", text: String(i + 1) }), thumb,
-          el("span", { class: "small name", text: f.name }),
-          el("button", { type: "button", class: "link", text: "Remove", "aria-label": "Remove " + f.name, onclick: function () { picked.images.splice(i, 1); drawImages(); } })
+
+    /* Everything chosen, in the order it will be read. Each item is
+     *   { file, kind: "pdf" | "docx" | "image", status, pages, doc, note }
+     * status: "reading" / "converting" (getting ready), "ready", "bad", or
+     * "whole" – a file this page can't open (a Word document with a flow that
+     * has no convert step, or a PDF pdf-lib can't read), which can still go
+     * on its own, as it is, as every upload did before. */
+    var items = [];
+    var pickedAt = 0;   // the total the page picker was last set up for
+    function kindOf(f) { return isImage(f) ? "image" : /\.pdf$/i.test(f.name) ? "pdf" : /\.docx$/i.test(f.name) ? "docx" : "other"; }
+    function settled() { return items.every(function (it) { return it.status === "ready" || it.status === "bad" || it.status === "whole"; }); }
+    function total() { return items.reduce(function (n, it) { return n + (it.pages || 0); }, 0); }
+    function draw() {
+      list.innerHTML = "";
+      list.classList.toggle("hidden", !items.length);
+      var n = total(), at = 1, whole = items.some(function (it) { return it.status === "whole"; });
+      if (items.length) {
+        list.appendChild(el("p", { class: "small", style: "margin:0 0 6px", text: items.length + (items.length === 1 ? " file" : " files") +
+          (settled() && !whole ? " – " + n + (n === 1 ? " page" : " pages") : "") + (items.length > 1 ? ", read as one document in this order." : ".") }));
+      }
+      items.forEach(function (it, i) {
+        var pagesText = it.pages ? (it.pages === 1 ? "p. " + at : "p. " + at + "–" + (at + it.pages - 1)) : "";
+        at += it.pages || 0;
+        var badge;
+        if (it.kind === "image") {
+          var url = URL.createObjectURL(it.file);
+          badge = el("img", { src: url, alt: "", class: "thumb" });
+          badge.onload = function () { URL.revokeObjectURL(url); };
+        } else badge = el("span", { class: "thumb kind", text: it.kind === "docx" ? "Word" : it.kind === "pdf" ? "PDF" : "?" });
+        var status = it.status === "reading" ? "reading…" : it.status === "converting" ? "turning into a PDF…" :
+          it.status === "bad" || it.status === "whole" ? it.note :
+          it.kind === "image" ? "" : it.pages + (it.pages === 1 ? " page" : " pages");
+        list.appendChild(el("div", { class: "imgrow" }, [
+          el("span", { class: "small muted pg", text: pagesText }), badge,
+          el("span", { class: "small name", text: it.file.name }),
+          el("span", { class: "small " + (it.status === "bad" ? "bad-text" : "muted"), text: status }),
+          i > 0 ? el("button", { type: "button", class: "link", text: "Move up", "aria-label": "Move " + it.file.name + " up", onclick: function () { items.splice(i - 1, 0, items.splice(i, 1)[0]); draw(); } }) : null,
+          el("button", { type: "button", class: "link", text: "Remove", "aria-label": "Remove " + it.file.name, onclick: function () { items.splice(i, 1); draw(); } })
         ]));
       });
+      var long = settled() && !whole && n > MAX_PAGES;
+      pagePick.classList.toggle("hidden", !long);
+      if (long && n !== pickedAt) { pickedAt = n; pageRange.value = "1-" + MAX_PAGES; }
     }
-    function addImages(files) {
-      if (picked.doc) { picked.doc = null; pdfInfo = { count: 0, doc: null, file: null }; pagePick.classList.add("hidden"); pageInfo.classList.add("hidden"); }
-      picked.images = picked.images.concat(files);
-      drawImages();
+    function prepare(it) {
+      it.ready = Promise.resolve();
+      if (it.kind === "image") { it.pages = 1; it.status = "ready"; return; }
+      if (it.kind === "other") { it.status = "bad"; it.note = "only PDF, Word (.docx), PNG and JPG files"; return; }
+      if (it.file.size > MAX_MB * 1048576) { it.status = "bad"; it.note = Math.round(it.file.size / 1048576) + " MB – " + MAX_MB + " MB at most"; return; }
+      var opened;
+      if (it.kind === "pdf") {
+        it.status = "reading";
+        opened = it.file.arrayBuffer();
+      } else {
+        // Word: the flow turns it into a PDF and sends it back, so it can be counted, joined and cut like any PDF.
+        it.status = "converting";
+        opened = fileToB64(it.file).then(function (b64) {
+          return api("convert", { file: { name: safeName(it.file.name), content: b64 } });
+        }).then(function (res) {
+          if (!res || !res.content) throw new Error("The flow didn't send the PDF back.");
+          return b64ToBytes(res.content);
+        });
+      }
+      it.ready = Promise.all([loadPdfLib(), opened]).then(function (r) {
+        return r[0].PDFDocument.load(r[1], { ignoreEncryption: true, updateMetadata: false });
+      }).then(function (doc) {
+        var n = doc.getPageCount();   // throws on a damaged PDF – caught below
+        it.doc = doc; it.pages = n; it.status = "ready"; draw();
+      }).catch(function (e) {
+        if (it.kind === "docx" && e && e.status === 400) { it.status = "whole"; it.note = "goes as it is – on its own only"; }
+        else if (it.kind === "pdf") { it.status = "whole"; it.note = "couldn't be opened here (it may be protected) – goes as it is, on its own only"; }
+        else { it.status = "bad"; it.note = "couldn't be turned into a PDF" + (e && e.message ? " (" + e.message + ")" : ""); }
+        draw();
+      });
     }
-    // Ctrl+V on this page: any picture on the clipboard joins the screenshots.
+    function add(files) {
+      files.forEach(function (f) {
+        var it = { file: f, kind: kindOf(f), status: "reading", pages: 0, doc: null, note: "" };
+        items.push(it);
+        prepare(it);
+      });
+      draw();
+    }
+    // Ctrl+V on this page: any picture on the clipboard joins the list.
     function onPaste(ev) {
       if (state.view !== "new" || !document.body.contains(file)) { window.removeEventListener("paste", onPaste); return; }
-      var items = (ev.clipboardData && ev.clipboardData.files) ? Array.prototype.slice.call(ev.clipboardData.files) : [];
-      var pics = items.filter(isImage);
+      var pics = (ev.clipboardData && ev.clipboardData.files ? Array.prototype.slice.call(ev.clipboardData.files) : []).filter(isImage);
       if (!pics.length) return;
       ev.preventDefault();
-      var n = picked.images.length;
-      addImages(pics.map(function (f, i) {
-        var ext = /jpe?g/.test(f.type) ? ".jpg" : ".png";
-        return new File([f], "Pasted screenshot " + (n + i + 1) + ext, { type: f.type || "image/png" });
+      var n = items.filter(function (it) { return /^Pasted screenshot/.test(it.file.name); }).length;
+      add(pics.map(function (f, i) {
+        return new File([f], "Pasted screenshot " + (n + i + 1) + (/jpe?g/.test(f.type) ? ".jpg" : ".png"), { type: f.type || "image/png" });
       }));
       toast(pics.length === 1 ? "Screenshot added" : pics.length + " screenshots added");
     }
     window.addEventListener("paste", onPaste);
     file.addEventListener("change", function () {
-      var all = Array.prototype.slice.call(file.files || []);
-      file.value = "";
-      if (!all.length) return;
-      var pics = all.filter(isImage);
-      if (pics.length === all.length) {
-        pics.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
-        addImages(pics);
+      var chosen = Array.prototype.slice.call(file.files || []);
+      file.value = "";   // so the same file can be added again after a Remove
+      chosen.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+      add(chosen);
+    });
+
+    go.onclick = function create() {
+      box.innerHTML = "";
+      if (!settled()) {
+        // Still reading or converting something: wait for it, then carry on by itself.
+        go.disabled = true; go.textContent = "Getting the files ready…";
+        Promise.all(items.map(function (it) { return it.ready; })).then(function () {
+          go.disabled = false; go.textContent = "Create job"; create();
+        });
         return;
       }
-      var f = all.filter(function (x) { return !isImage(x); })[0];
-      picked = { doc: f, images: [] };
-      drawImages();
-      pdfInfo = { count: 0, doc: null, file: f };
-      pagePick.classList.add("hidden");
-      pageInfo.textContent = f.name + (all.length > 1 ? " (only one document at a time – the others were left out)" : "");
-      pageInfo.classList.remove("hidden");
-      if (!/\.pdf$/i.test(f.name)) return;
-      pageInfo.textContent = f.name + " – counting pages…";
-      Promise.all([loadPdfLib(), f.arrayBuffer()]).then(function (r) {
-        return r[0].PDFDocument.load(r[1], { ignoreEncryption: true, updateMetadata: false });
-      }).then(function (doc) {
-        if (pdfInfo.file !== f) return;
-        var n = doc.getPageCount(); // throws on a damaged PDF – caught below
-        pdfInfo.doc = doc; pdfInfo.count = n;
-        pageInfo.textContent = f.name + " – " + n + " pages" + (n > MAX_PAGES ? "" : ", fine.");
-        if (n > MAX_PAGES) { pageRange.value = "1-" + MAX_PAGES; pagePick.classList.remove("hidden"); }
-      }).catch(function () {
-        if (pdfInfo.file !== f) return;
-        pageInfo.textContent = "Couldn't count the pages here. If the PDF has more than " + MAX_PAGES + " pages the run will stop at Read Document – shorten it first.";
-      });
-    });
-    go.onclick = function () {
-      box.innerHTML = "";
-      var f = picked.doc;
-      var shots = picked.images.slice();
       var problems = [];
       if (!title.value.trim()) problems.push("Give the job a name.");
       if (!assetType) problems.push("Choose the kind of asset the document is about.");
       else if (assetType[0] === "OTHER" && !otherType.value.trim()) problems.push("Say what kind of asset it is.");
-      if (shots.length) {
-        if (shots.length > MAX_PAGES) problems.push("That's " + shots.length + " screenshots – the reader takes " + MAX_PAGES + " pages at most. Remove some first.");
-      }
-      else if (!f) problems.push("Choose the document (PDF or Word), or add screenshots.");
-      else if (!/\.(pdf|docx)$/i.test(f.name)) problems.push("The document must be a PDF or a Word (.docx) file.");
-      else if (f.size > MAX_MB * 1024 * 1024) problems.push("The document is " + Math.round(f.size / 1048576) + " MB – the most the flow can take is " + MAX_MB + " MB. Make it smaller first: in Adobe Acrobat use File → Reduce File Size (or Save as Other → Reduced Size PDF), or for a Word document, compress its pictures (Picture Format → Compress Pictures).");
-      var pages = null;
-      if (f && pdfInfo.file === f && pdfInfo.count > MAX_PAGES) {
-        pages = parsePages(pageRange.value, pdfInfo.count);
+      if (!items.length) problems.push("Choose the document (PDF or Word), or add screenshots.");
+      items.forEach(function (it) { if (it.status === "bad") problems.push(it.file.name + ": " + it.note + ". Remove it to carry on."); });
+      var whole = items.filter(function (it) { return it.status === "whole"; });
+      if (whole.length && items.length > 1) problems.push(whole[0].kind === "docx"
+        ? "The flow can't turn Word documents into PDFs for this page yet, so a Word document can only go on its own. Save it as a PDF and add that instead – or add the convert step to the flow."
+        : whole[0].file.name + " can't be opened here, so it can't be joined to other files. Send it on its own, or save it again as a new PDF first.");
+      var n = total(), pages = null;
+      if (!problems.length && !whole.length && n > MAX_PAGES) {
+        pages = parsePages(pageRange.value, n);
         if (typeof pages === "string") problems.push(pages);
       }
       if (problems.length) { problems.forEach(function (t) { box.appendChild(el("div", { class: "msg bad", text: t })); }); return; }
-      go.disabled = true; go.textContent = shots.length ? "Making the PDF…" : pages ? "Cutting the PDF…" : "Uploading…";
-      if (shots.length) f = { name: shots[0].name.replace(/\.(png|jpe?g)$/i, "") + (shots.length > 1 ? " (" + shots.length + " screenshots)" : " (screenshot)") + ".pdf" };
-      var safe = f.name.replace(/[~"#%&*:<>?\/\\{|}]+/g, "-").replace(/\s+/g, " ").trim();
+
       var typeName = assetType[0] === "OTHER" ? otherType.value.trim() : assetType[1] + " (" + assetType[0] + ")";
-      var base = safe.replace(/\.pdf$/i, "");
-      var doc = f && pdfInfo.file === f ? pdfInfo.doc : null;
-      var sendIdx = pages || (doc ? doc.getPageIndices() : null);
+      var single = items.length === 1 ? items[0] : null;
+      var base = safeName(items[0].file.name.replace(/\.(pdf|docx|png|jpe?g)$/i, "")) +
+        (items.length > 1 ? " and " + (items.length - 1) + " more" : single.kind === "image" ? " (screenshot)" : "");
+      var doc = null, sendIdx = null;
+      go.disabled = true;
+      go.textContent = single && single.kind === "pdf" && !pages ? "Uploading…" : single && single.status === "whole" ? "Uploading…" : "Making the PDF…";
       function stop(text) { go.disabled = false; go.textContent = "Create job"; box.appendChild(el("div", { class: "msg bad", text: text })); }
       // The parts, one request each, in order. null back if the flow has no "part" action yet.
       function sendParts() {
@@ -772,28 +832,41 @@ summary { cursor: pointer; font-weight: 600; }
           openJob(res && (res.id || res.ID));
         }, function (e) { stop(e.message); });
       }
-      if (shots.length) {
-        imagesToPdf(shots).then(function (bytes) {
-          if (bytes.length > MAX_MB * 1048576) throw new Error("The screenshots come to " + Math.round(bytes.length / 1048576) + " MB as a PDF – the most the flow can take is " + MAX_MB + " MB. Remove some, or use smaller pictures.");
-          // Read back, so the parts are cut from the finished PDF.
-          return window.PDFLib.PDFDocument.load(bytes).then(function (d) { doc = d; sendIdx = d.getPageIndices(); return bytes; });
-        }).then(function (bytes) { upload(bytesToB64(bytes), safe); }, function (e) {
-          stop(/MB|picture/.test(e.message) ? e.message : "Couldn't make a PDF from the screenshots: " + e.message);
-        });
+
+      // One file this page can't open (a Word document the flow converts itself, or an unreadable PDF): as it is, as before.
+      if (single && single.status === "whole") {
+        fileToB64(single.file).then(function (b64) { upload(b64, safeName(single.file.name)); }, function (e) { stop(e.message); });
         return;
       }
-      if (pages) {
-        cutPdf(pdfInfo.doc, pages).then(function (bytes) {
+      // One PDF, short enough: the file itself, untouched.
+      if (single && single.kind === "pdf" && !pages) {
+        doc = single.doc; sendIdx = doc.getPageIndices();
+        fileToB64(single.file).then(function (b64) { upload(b64, safeName(single.file.name)); }, function (e) { stop(e.message); });
+        return;
+      }
+      // One long PDF: the chosen pages, cut from it.
+      if (single && single.kind === "pdf") {
+        doc = single.doc; sendIdx = pages;
+        cutPdf(single.doc, pages).then(function (bytes) {
           upload(bytesToB64(bytes), base + " (pages " + pageLabel(pages) + ").pdf");
         }, function () {
           stop("Couldn't cut this PDF (it may be protected). Save the pages you need as a new PDF – in Adobe Acrobat, Organize Pages → Extract – and choose that instead.");
         });
         return;
       }
-      var reader = new FileReader();
-      reader.onload = function () { upload(String(reader.result).split(",")[1] || "", safe); };
-      reader.onerror = function () { stop("Could not read the file."); };
-      reader.readAsDataURL(f);
+      // Anything else – several files, screenshots, a Word document made into a PDF – joined into one PDF here.
+      combine(items).then(function (bytes) {
+        return window.PDFLib.PDFDocument.load(bytes).then(function (joined) {
+          return pages ? cutPdf(joined, pages) : bytes;
+        });
+      }).then(function (bytes) {
+        if (bytes.length > MAX_MB * 1048576) throw new Error("Together they come to " + Math.round(bytes.length / 1048576) + " MB as a PDF – the most the flow can take is " + MAX_MB + " MB. Take something out, or make the files smaller first.");
+        return window.PDFLib.PDFDocument.load(bytes).then(function (d) { doc = d; sendIdx = d.getPageIndices(); return bytes; });
+      }).then(function (bytes) {
+        upload(bytesToB64(bytes), base + (pages ? " (pages " + pageLabel(pages) + ")" : "") + ".pdf");
+      }, function (e) {
+        stop(/MB/.test(e.message) ? e.message : "Couldn't put the files together into one PDF (one may be protected): " + e.message);
+      });
     };
     main.appendChild(el("div", { class: "card" }, [
       el("h1", { text: "New job" }),
@@ -806,7 +879,7 @@ summary { cursor: pointer; font-weight: 600; }
       el("p", { class: "small muted", style: "margin:0 0 6px", text: "Tells the run what it is reading about, so it picks the right works and costs." }),
       typeBtns, otherType,
       el("label", { text: "Document type" }), kind,
-      el("label", { text: "Document or screenshots" }), file, pasteHint, pageInfo, imgList, pagePick,
+      el("label", { text: "Documents and screenshots" }), file, pasteHint, list, pagePick,
       el("label", { text: "Extra context (optional)" }), extra,
       box,
       el("div", { class: "row", style: "margin-top:12px" }, [el("button", { type: "button", text: "Cancel", onclick: showHome }), go])
@@ -1079,7 +1152,7 @@ summary { cursor: pointer; font-weight: 600; }
         "Pick the kind of asset – pump station, main, valve, hydrant and so on. It tells the run what it's reading about, so it looks for the right works and cost items. If it isn't listed, choose Other and type it in.",
         "Document type: Condition assessment for a CA report, General works for any other document describing works that need doing.",
         "The document can be a PDF or a Word file, up to 70 MB. A scanned PDF works as long as it's readable.",
-        "Screenshots work too – PNG or JPG. Choose several at once, or copy one (for example with the Snipping Tool) and press Ctrl+V on the page. They're sent as one PDF, a page each, in the order shown.",
+        "A job can take several files – PDF and Word documents and screenshots (PNG or JPG). Choose several at once, add more the same way, or copy a screenshot (for example with the Snipping Tool) and press Ctrl+V on the page. They're joined into one PDF in the order listed – use Move up to change it.",
         "The reader takes 50 pages at most. Choose a longer PDF and the page asks which pages to send – pick the report itself and leave out the photo appendices, for example 1-35. Only those pages are sent.",
         "A PDF over 10 pages is sent in parts of 10 pages as well, and the run reads them one at a time – each read has only about 2 minutes. You'll see \u201cSending part 1 of 4…\u201d while it goes."],
       tip: "Extra context is read by the run too. Use it to steer it – for example \u201conly the inlet works are in scope\u201d or \u201cthe switchboard was replaced in 2023\u201d." },
